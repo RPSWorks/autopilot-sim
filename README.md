@@ -35,6 +35,14 @@ read-only scopes are tolerated; any write-capable scope consented to that client
 If those four scopes were never consented for that client, sign-in shows a consent prompt, and
 granting it writes a permission grant to Entra: get it pre-consented or cancel.
 
+**Hyper-V host, one shot** (elevated PowerShell 7): creates the work folder, the NAT switch, the
+guest credential secret and `Base.vhdx` straight from a Windows 11 Enterprise ISO (no manual install or
+sysprep), then writes `config/sim.toml` and runs the readiness check:
+```powershell
+.\scripts\Initialize-SimHost.ps1 -IsoPath <path to Windows 11 Enterprise ISO>
+```
+Or do the pieces by hand:
+
 **Guest credential** (local admin of the base image), stored in SecretManagement:
 ```powershell
 Install-Module Microsoft.PowerShell.SecretManagement, Microsoft.PowerShell.SecretStore

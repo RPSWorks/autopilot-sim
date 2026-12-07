@@ -32,7 +32,13 @@ param(
     [ValidateRange(1, 32)][int]$CpuCount = 2,
     [int]$BootTimeoutSec = 900,
     [string]$GuestCredentialSecret = 'AutopilotSimGuestAdmin',
-    [string]$UnattendPath
+    [string]$UnattendPath,
+    # The NAT switch has no DHCP. One VM at a time (mutex), so a fixed guest address is fine.
+    # Public DNS on purpose: the guest must not resolve corporate AD names.
+    [string]$GuestIp = '192.168.250.10',
+    [int]$GuestPrefixLength = 24,
+    [string]$GuestGateway = '192.168.250.1',
+    [string[]]$GuestDns = @('1.1.1.1', '9.9.9.9')
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'modules\AutopilotSim\AutopilotSim.psd1') -Force
@@ -75,6 +81,19 @@ try {
         Wait-SimGuestReady -VMName $vm.Name -Credential $cred -TimeoutSec $BootTimeoutSec
     }
     Write-Host "Guest ready after $attempts PowerShell Direct attempts."
+
+    # PowerShell Direct runs over VMBus, so this works before the guest has any network.
+    Measure-SimStep -Events $events -Phase vm_boot -Name 'guest network (static IP, public DNS)' -ScriptBlock {
+        Invoke-Command -VMName $vm.Name -Credential $cred -ArgumentList $GuestIp, $GuestPrefixLength, $GuestGateway, (, $GuestDns) -ScriptBlock {
+            param($ip, $len, $gw, $dns)
+            $nic = Get-NetAdapter -Physical | Where-Object Status -EQ 'Up' | Select-Object -First 1
+            if (-not $nic) { throw 'No connected network adapter in guest.' }
+            Get-NetIPAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+            New-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $ip -PrefixLength $len -DefaultGateway $gw | Out-Null
+            Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $dns
+        }
+    } | Out-Null
 
     $payloadBytes = (Get-ChildItem -LiteralPath $PayloadPath -Recurse -File | Measure-Object Length -Sum).Sum
     $session = Measure-SimStep -Events $events -Phase payload_copy -Name 'PowerShell Direct copy' -Bytes $payloadBytes -ScriptBlock {
