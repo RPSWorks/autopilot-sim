@@ -1,0 +1,44 @@
+# Copy to config/sim.toml (git-ignored) and fill in.
+
+[server]
+host = "127.0.0.1"   # loopback only; never 0.0.0.0
+port = 8766          # 8765 is pci-nessus-translator
+path = "/mcp"
+
+[tenant]
+tenant_id = "00000000-0000-0000-0000-000000000000"
+# ASSUMPTION: a dedicated single-tenant *public client* app registration that has
+# ONLY the four read-only delegated scopes in config/scopes.json consented.
+# Redirect URI: "Mobile and desktop applications" -> http://localhost
+# A shared client (e.g. Microsoft Graph PowerShell) usually carries extra ReadWrite
+# consents, and the read-only guard will refuse its tokens on purpose.
+client_id = "00000000-0000-0000-0000-000000000000"
+graph_version = "beta"   # Settings Catalog, scripts and Autopilot profiles are fullest on beta
+token_cache = "data/.msal_cache.bin"
+
+[paths]
+db = "data/sim_telemetry.db"
+payload_cache = "data/payload_cache"
+cdn_cache = "data/cdn_cache.json"   # captured CDN URLs + keys; see intunewin/downloader.py
+runs = "runs"
+
+[hyperv]
+base_vhdx = "D:\\Hyper-V\\AutopilotSim\\Base.vhdx"     # sysprepped Gen 2, never written to
+work_dir = "D:\\Hyper-V\\AutopilotSim\\work"          # differencing disks + VM config live here
+switch_name = "AutopilotSim-NAT"                      # Internal switch + NetNat, no route to corp AD
+memory_gb = 4
+cpu_count = 2
+boot_timeout_sec = 900
+# Local admin of the base image, read with Get-Secret from SecretManagement.
+# Never put the password in this file.
+guest_credential_secret = "AutopilotSimGuestAdmin"
+pwsh = "pwsh.exe"
+# Optional unattend.xml copied into the *child* disk's \Windows\Panther before first
+# boot so OOBE completes and the local admin exists. The base disk is never touched.
+# unattend_path = "D:\\Hyper-V\\AutopilotSim\\unattend.xml"
+
+# Fallback content source: Win32 app id (Graph mobileApp id) -> the outer .intunewin
+# IntuneWinAppUtil produced (local path, SMB path, or https URL). Used when the app has
+# no live entry in data/cdn_cache.json. See src/autopilot_sim/intunewin/downloader.py.
+[intunewin_sources]
+# "11111111-2222-3333-4444-555555555555" = "\\\\fileserver\\packages\\7zip\\7z2408-x64.intunewin"

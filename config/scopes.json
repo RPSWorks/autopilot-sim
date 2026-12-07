@@ -1,0 +1,10 @@
+{
+  "_comment": "Allow-list of delegated Microsoft Graph scopes. Read-only. auth/readonly_guard.py refuses to run if this file lists anything else, or if an issued token carries any scope outside it.",
+  "resource": "https://graph.microsoft.com",
+  "scopes": [
+    "DeviceManagementConfiguration.Read.All",
+    "DeviceManagementApps.Read.All",
+    "DeviceManagementServiceConfig.Read.All",
+    "Group.Read.All"
+  ]
+}

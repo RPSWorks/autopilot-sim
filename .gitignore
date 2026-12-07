@@ -1,0 +1,22 @@
+# runtime data — never commit
+data/*
+!data/.gitkeep
+runs/*
+!runs/.gitkeep
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.avhdx
+*.vhdx
+*.intunewin
+.msal_cache*
+config/sim.toml
+cdn_cache*.json
+
+# python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
