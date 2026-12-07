@@ -13,6 +13,11 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 
 FORBIDDEN_PORTS = {8765}  # pci-nessus-translator
 
+# Zero-setup auth: Microsoft's first-party public client "Microsoft Graph Command Line Tools"
+# (formerly "Microsoft Graph PowerShell"). No custom Entra app registration needed.
+GRAPH_CLI_CLIENT_ID = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
+DEFAULT_TENANT = "organizations"
+
 
 @dataclass(frozen=True)
 class HyperVConfig:
@@ -81,8 +86,8 @@ def load_config(path: Path | None = None) -> SimConfig:
         host=host,
         port=port,
         path=server.get("path", "/mcp"),
-        tenant_id=tenant.get("tenant_id", ""),
-        client_id=tenant.get("client_id", ""),
+        tenant_id=tenant.get("tenant_id") or DEFAULT_TENANT,
+        client_id=tenant.get("client_id") or GRAPH_CLI_CLIENT_ID,
         graph_version=tenant.get("graph_version", "beta"),
         token_cache=_abs(tenant.get("token_cache", "data/.msal_cache.bin")),
         db_path=_abs(paths.get("db", "data/sim_telemetry.db")),

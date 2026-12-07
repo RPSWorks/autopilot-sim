@@ -6,13 +6,19 @@ port = 8766          # 8765 is pci-nessus-translator
 path = "/mcp"
 
 [tenant]
-tenant_id = "00000000-0000-0000-0000-000000000000"
-# ASSUMPTION: a dedicated single-tenant *public client* app registration that has
-# ONLY the four read-only delegated scopes in config/scopes.json consented.
-# Redirect URI: "Mobile and desktop applications" -> http://localhost
-# A shared client (e.g. Microsoft Graph PowerShell) usually carries extra ReadWrite
-# consents, and the read-only guard will refuse its tokens on purpose.
-client_id = "00000000-0000-0000-0000-000000000000"
+# Zero-setup defaults: works from a fresh clone with no Entra app registration.
+# "organizations" = any work/school account; the tenant comes from whoever signs in.
+# Set a tenant GUID or verified domain instead to pin sign-in to one tenant.
+tenant_id = "organizations"
+# Microsoft's first-party public client "Microsoft Graph Command Line Tools"
+# (formerly "Microsoft Graph PowerShell"), the same one Connect-MgGraph uses.
+client_id = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
+# The read-only guard requires the 4 scopes in config/scopes.json on the token and
+# refuses the token if the tenant has consented ANY write-capable scope to this client
+# (e.g. *.ReadWrite.*). Other read-only scopes and User.Read/OIDC scopes are tolerated.
+# NOTE: if an admin has never consented the 4 DeviceManagement*/Group Read.All scopes for
+# this client, sign-in shows a consent prompt; granting it creates a permission grant in
+# Entra. Have it pre-consented, or cancel the prompt to keep zero writes.
 graph_version = "beta"   # Settings Catalog, scripts and Autopilot profiles are fullest on beta
 token_cache = "data/.msal_cache.bin"
 

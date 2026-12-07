@@ -11,7 +11,7 @@ records every phase in SQLite so builds can be timed and compared.
 - Agent roles and guardrails: [AGENTS.md](AGENTS.md)
 
 ## What it never does
-No Graph writes (GET only, four `*.Read.All` scopes, tokens with anything more are refused),
+No Graph writes (GET only, four `*.Read.All` scopes requested, tokens with any write-capable scope refused),
 no Autopilot import or hardware-hash upload, no Entra registration, no Intune enrollment,
 no AD join. The guest runs on a differencing child of `Base.vhdx` that is deleted after every run.
 
@@ -22,14 +22,18 @@ cd autopilot-sim
 py -3.12 -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
 .\.venv\Scripts\python -m pytest -q          # no tenant or Hyper-V needed
-Copy-Item config\sim.example.toml config\sim.toml   # then fill in tenant_id, client_id, [hyperv]
+Copy-Item config\sim.example.toml config\sim.toml   # optional: [hyperv] paths, pin tenant_id
 ```
 
-**App registration** (one time, in Entra): a single-tenant *public client* app with redirect URI
-`http://localhost` (Mobile and desktop) and only these delegated permissions, admin-consented:
+**No app registration needed.** By default sign-in uses `tenant_id = "organizations"` and
+Microsoft's first-party public client *Microsoft Graph Command Line Tools*
+(`14d82eec-204b-4c2f-b7e8-296a70dab67e`, the same one `Connect-MgGraph` uses). The token must carry
 `DeviceManagementConfiguration.Read.All`, `DeviceManagementApps.Read.All`,
-`DeviceManagementServiceConfig.Read.All`, `Group.Read.All`. Do not reuse a client that has
-other consents; the read-only guard will refuse its tokens.
+`DeviceManagementServiceConfig.Read.All` and `Group.Read.All`; `User.Read`, OIDC scopes and other
+read-only scopes are tolerated; any write-capable scope consented to that client in your tenant
+(e.g. `*.ReadWrite.*`, `Directory.AccessAsUser.All`) makes the guard refuse the token.
+If those four scopes were never consented for that client, sign-in shows a consent prompt, and
+granting it writes a permission grant to Entra: get it pre-consented or cancel.
 
 **Guest credential** (local admin of the base image), stored in SecretManagement:
 ```powershell

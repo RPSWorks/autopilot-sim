@@ -1,9 +1,12 @@
 """Hard read-only guardrail for everything that talks to Microsoft Graph.
 
 Three checks, all fail-closed:
-1. The scope allow-list (config/scopes.json) is exactly the four Read.All scopes.
-2. Every token the app receives carries no scope outside that list
-   (so a client id with extra ReadWrite consent is refused, not silently used).
+1. The requested scope list (config/scopes.json) is exactly the four Read.All scopes.
+2. Every access token must carry all four, and nothing write-capable. Because the default
+   client is the shared Microsoft Graph Command Line Tools app (no custom app registration),
+   a token can also carry other scopes consented to that app in the tenant. Those are allowed
+   only if they are recognizably read-only (`*.Read`, `*.Read.All`, `*.ReadBasic.All`, ...) or
+   benign OIDC/User.Read. Anything else (ReadWrite, AccessAsUser, Send, Manage, unknown) is refused.
 3. Every outgoing HTTP request is a GET to graph.microsoft.com.
 
 Do not add exceptions here. If something needs a write, it does not belong in
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from urllib.parse import urlsplit
 
 EXPECTED_SCOPES = frozenset(
@@ -24,8 +28,28 @@ EXPECTED_SCOPES = frozenset(
         "Group.Read.All",
     }
 )
-# OIDC scopes MSAL always adds; they grant no Graph data access.
+# OIDC scopes MSAL adds, plus User.Read (sign-in profile). No device/app/policy data access.
 OIDC_SCOPES = frozenset({"openid", "profile", "offline_access", "email"})
+BENIGN_SCOPES = OIDC_SCOPES | {"User.Read"}
+# Read-only scope shapes: Group.Read.All, User.ReadBasic.All, Mail.Read, Policy.Read.ConditionalAccess ...
+_READ_ONLY = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(Read|ReadBasic)(\.[A-Za-z0-9-]+)*$")
+# Name segments that are never read-only, even if a scope otherwise matches the shape above.
+# Matched per dot-segment so "DeviceManagement..." is not mistaken for "Manage".
+_WRITE_SEGMENTS = frozenset({"manage", "send", "accessasuser", "impersonation", "privilegedoperations", "migrate"})
+
+
+def is_write_capable(scope: str) -> bool:
+    """True for anything not recognizably read-only. Unknown shapes count as write-capable."""
+    bare = _bare(scope)
+    if bare in BENIGN_SCOPES:
+        return False
+    if "write" in bare.lower():
+        return True
+    if any(seg.lower() in _WRITE_SEGMENTS for seg in bare.split(".")):
+        return True
+    return not _READ_ONLY.match(bare)
+
+
 ALLOWED_HOSTS = frozenset({"graph.microsoft.com"})
 ALLOWED_METHODS = frozenset({"GET"})
 
@@ -64,19 +88,25 @@ def decode_jwt_claims(token: str) -> dict:
 
 
 def check_granted_scopes(granted: str | list[str]) -> list[str]:
-    """Reject a token if it carries any Graph scope beyond the allow-list."""
+    """Require the 4 Read.All scopes; refuse any write-capable scope. Returns the granted Graph scopes."""
     items = granted.split() if isinstance(granted, str) else list(granted)
     bare = {_bare(s) for s in items if s}
-    data_scopes = bare - OIDC_SCOPES
-    extra = sorted(data_scopes - EXPECTED_SCOPES)
-    if extra:
+    writes = sorted(s for s in bare if is_write_capable(s))
+    if writes:
         raise ReadOnlyViolation(
-            "token carries scopes beyond the read-only allow-list: "
-            f"{extra}. Use a dedicated app registration with only the 4 Read.All scopes consented."
+            f"token carries write-capable scopes {writes}; refusing to use it. These are consented to the "
+            "client app in your tenant. Ask an admin to remove them from that app's consent, or set a "
+            "client_id in config/sim.toml whose consent is read-only."
         )
-    if roles := [s for s in data_scopes if "Write" in s]:
-        raise ReadOnlyViolation(f"write scope on token: {roles}")
-    return sorted(data_scopes)
+    missing = sorted(EXPECTED_SCOPES - bare)
+    if missing:
+        raise ReadOnlyViolation(f"token is missing required read scopes {missing} (not consented for this client)")
+    return sorted(bare - OIDC_SCOPES)
+
+
+def extra_read_scopes(granted: list[str]) -> list[str]:
+    """Read-only scopes on the token beyond the 4 required and User.Read (informational)."""
+    return sorted(set(granted) - EXPECTED_SCOPES - BENIGN_SCOPES)
 
 
 def check_access_token(token: str) -> list[str]:

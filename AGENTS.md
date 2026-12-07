@@ -15,6 +15,8 @@ builds in a local, disposable Hyper-V VM. It must never write to production.
   Adding any other scope, especially `*.ReadWrite.*`, is out of bounds.
 - The Graph client issues `GET` only. `auth/readonly_guard.py` enforces this and
   refuses tokens that carry any write scope. Do not bypass or weaken it.
+- Zero-setup auth: `tenant_id = "organizations"` + the Microsoft Graph Command Line Tools
+  public client `14d82eec-204b-4c2f-b7e8-296a70dab67e`. No custom Entra app registration.
 - No Autopilot device import, no hardware-hash upload, no Entra device
   registration, no Intune enrollment, no on-prem AD domain join from the VM.
   The guest stays on a NAT-only vSwitch with no route to corporate AD.

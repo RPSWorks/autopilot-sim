@@ -26,9 +26,11 @@ class SignedInAccount:
 class GraphAuth:
     def __init__(self, tenant_id: str, client_id: str, scopes: tuple[str, ...], cache_path: Path):
         if not tenant_id or set(tenant_id) <= {"0", "-"}:
-            raise ValueError("tenant.tenant_id is not set in config/sim.toml")
+            raise ValueError("tenant.tenant_id is empty; use \"organizations\" or your tenant id/domain")
+        if tenant_id.lower() in ("common", "consumers"):
+            raise ValueError("tenant.tenant_id must be \"organizations\" or a specific tenant (work accounts only)")
         if not client_id or set(client_id) <= {"0", "-"}:
-            raise ValueError("tenant.client_id is not set in config/sim.toml")
+            raise ValueError("tenant.client_id is empty")
         self._scopes = [f"https://graph.microsoft.com/{s}" for s in guard.validate_allowlist(scopes)]
         self._cache_path = cache_path
         self._cache = msal.SerializableTokenCache()

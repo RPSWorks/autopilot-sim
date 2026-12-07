@@ -40,9 +40,62 @@ def test_token_with_extra_write_scope_is_refused():
         g.check_access_token(_jwt({"scp": scp}))
 
 
-def test_token_with_extra_read_scope_is_refused_too():
-    with pytest.raises(g.ReadOnlyViolation):
-        g.check_access_token(_jwt({"scp": "Group.Read.All User.Read.All"}))
+def test_token_missing_a_required_scope_is_refused():
+    with pytest.raises(g.ReadOnlyViolation, match="missing"):
+        g.check_access_token(_jwt({"scp": "Group.Read.All User.Read openid"}))
+
+
+def test_graph_cli_style_token_with_benign_and_extra_read_scopes_passes():
+    # Typical shared-client token: required 4 + User.Read + OIDC + other read-only consents.
+    scp = " ".join([*g.EXPECTED_SCOPES, "User.Read", "openid", "profile", "email", "offline_access",
+                    "Directory.Read.All", "User.ReadBasic.All", "Policy.Read.ConditionalAccess"])
+    granted = g.check_access_token(_jwt({"scp": scp}))
+    assert "User.Read" in granted and "openid" not in granted
+    assert g.extra_read_scopes(granted) == ["Directory.Read.All", "Policy.Read.ConditionalAccess", "User.ReadBasic.All"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "DeviceManagementManagedDevices.ReadWrite.All",
+        "DeviceManagementManagedDevices.PrivilegedOperations.All",
+        "Directory.AccessAsUser.All",
+        "Mail.Send",
+        "Sites.Manage.All",
+        "user_impersonation",
+        "TeamsTab.ReadWriteSelfForChat",
+        "SomethingUnknown.All",
+    ],
+)
+def test_write_capable_or_unknown_scope_on_token_is_refused(bad):
+    scp = " ".join([*g.EXPECTED_SCOPES, "User.Read", "openid", bad])
+    with pytest.raises(g.ReadOnlyViolation, match="write-capable"):
+        g.check_access_token(_jwt({"scp": scp}))
+
+
+@pytest.mark.parametrize("ok", [*g.EXPECTED_SCOPES, "User.Read", "openid", "DeviceManagementRBAC.Read.All"])
+def test_device_management_read_scopes_are_not_mistaken_for_manage(ok):
+    assert not g.is_write_capable(ok)
+
+
+def test_defaults_are_organizations_and_graph_cli_client(tmp_path):
+    from autopilot_sim.config import GRAPH_CLI_CLIENT_ID, load_config
+
+    cfg = load_config(tmp_path / "missing.toml")  # falls back to sim.example.toml
+    assert cfg.tenant_id == "organizations"
+    assert cfg.client_id == GRAPH_CLI_CLIENT_ID == "14d82eec-204b-4c2f-b7e8-296a70dab67e"
+    empty = tmp_path / "empty.toml"
+    empty.write_text("[tenant]\n")
+    cfg = load_config(empty)
+    assert (cfg.tenant_id, cfg.client_id) == ("organizations", GRAPH_CLI_CLIENT_ID)
+
+
+def test_graph_auth_rejects_common_tenant(tmp_path):
+    from autopilot_sim.auth.msal_client import GraphAuth
+    from autopilot_sim.config import GRAPH_CLI_CLIENT_ID
+
+    with pytest.raises(ValueError):
+        GraphAuth("common", GRAPH_CLI_CLIENT_ID, tuple(g.EXPECTED_SCOPES), tmp_path / "c.bin")
 
 
 def test_app_only_token_is_refused():

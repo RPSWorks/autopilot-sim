@@ -7,6 +7,7 @@ from typing import Annotated
 from fastmcp import FastMCP
 from pydantic import Field
 
+from ..auth import readonly_guard
 from ..auth.msal_client import GraphAuth
 from ..graph import resolvers
 from ..graph.client import GraphClient
@@ -38,11 +39,10 @@ def _summary(payload: dict) -> dict:
 def register(mcp: FastMCP, state: AppState) -> None:
     @mcp.tool
     async def tenant_connect() -> dict:
-        """Sign in interactively (system browser) with the 4 read-only Graph scopes.
-        Refuses any token that carries a scope beyond that allow-list."""
+        """Sign in interactively (system browser) with the 4 read-only Graph scopes, using the
+        Microsoft Graph Command Line Tools public client by default (no app registration).
+        Refuses any token that carries a write-capable scope or lacks one of the 4."""
         cfg = state.config
-        if cfg.is_example:
-            raise ValueError("config/sim.toml not found: copy config/sim.example.toml and fill in tenant_id and client_id")
         if state.auth is None:
             state.auth = GraphAuth(cfg.tenant_id, cfg.client_id, cfg.scopes, cfg.token_cache)
         account = await state.auth.login_interactive()
@@ -52,6 +52,7 @@ def register(mcp: FastMCP, state: AppState) -> None:
             "signed_in_as": account.username,
             "tenant_id": account.tenant_id,
             "granted_scopes": account.granted_scopes,
+            "extra_read_scopes": readonly_guard.extra_read_scopes(account.granted_scopes),
             "read_only_guard": "passed",
         }
 
