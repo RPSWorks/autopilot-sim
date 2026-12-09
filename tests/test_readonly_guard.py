@@ -137,3 +137,17 @@ async def test_httpx_hook_blocks_direct_post():
 
     with pytest.raises(g.ReadOnlyViolation):
         await _guard_hook(httpx.Request("POST", "https://graph.microsoft.com/beta/groups"))
+
+
+def test_strict_mode_refuses_extra_read_scopes():
+    scp = " ".join([*g.EXPECTED_SCOPES, "User.Read", "openid", "Directory.Read.All"])
+    assert "Directory.Read.All" in g.check_access_token(_jwt({"scp": scp}))
+    with pytest.raises(g.ReadOnlyViolation, match="strict_scopes"):
+        g.check_access_token(_jwt({"scp": scp}), strict=True)
+    # strict still accepts the 4 + OIDC/User.Read
+    g.check_access_token(_jwt({"scp": " ".join([*g.EXPECTED_SCOPES, "User.Read", "openid"])}), strict=True)
+
+
+def test_batch_blocked_case_insensitive():
+    with pytest.raises(g.ReadOnlyViolation):
+        g.check_request("GET", "https://graph.microsoft.com/v1.0/$BATCH")

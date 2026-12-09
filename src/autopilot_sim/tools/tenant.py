@@ -44,7 +44,7 @@ def register(mcp: FastMCP, state: AppState) -> None:
         Refuses any token that carries a write-capable scope or lacks one of the 4."""
         cfg = state.config
         if state.auth is None:
-            state.auth = GraphAuth(cfg.tenant_id, cfg.client_id, cfg.scopes, cfg.token_cache)
+            state.auth = GraphAuth(cfg.tenant_id, cfg.client_id, cfg.scopes, cfg.token_cache, cfg.strict_scopes)
         account = await state.auth.login_interactive()
         if state.graph is None:
             state.graph = GraphClient(state.auth.token, state.tel, cfg.graph_version)

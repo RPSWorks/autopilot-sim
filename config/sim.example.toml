@@ -15,10 +15,12 @@ tenant_id = "organizations"
 client_id = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
 # The read-only guard requires the 4 scopes in config/scopes.json on the token and
 # refuses the token if the tenant has consented ANY write-capable scope to this client
-# (e.g. *.ReadWrite.*). Other read-only scopes and User.Read/OIDC scopes are tolerated.
+# (e.g. *.ReadWrite.*). Other read-only scopes and User.Read/OIDC scopes are tolerated
+# and listed by tenant_connect; set strict_scopes = true to refuse those as well.
 # NOTE: if an admin has never consented the 4 DeviceManagement*/Group Read.All scopes for
 # this client, sign-in shows a consent prompt; granting it creates a permission grant in
 # Entra. Have it pre-consented, or cancel the prompt to keep zero writes.
+strict_scopes = false
 graph_version = "beta"   # Settings Catalog, scripts and Autopilot profiles are fullest on beta
 token_cache = "data/.msal_cache.bin"
 

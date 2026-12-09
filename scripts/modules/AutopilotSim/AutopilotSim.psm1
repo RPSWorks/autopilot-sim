@@ -95,5 +95,5 @@ function Wait-SimGuestReady {
     throw "Guest '$VMName' did not answer PowerShell Direct within $TimeoutSec s ($attempts attempts)."
 }
 
-Export-ModuleMember -Function New-SimDifferencingVM, Remove-SimDifferencingVM, Send-SimPayload, Get-SimTelemetry, `
+Export-ModuleMember -Function New-SimDifferencingVM, New-SimUnattendXml, Remove-SimDifferencingVM, Send-SimPayload, Get-SimTelemetry, `
     Write-SimTelemetry, Wait-SimGuestReady, Get-SimGuestCredential, Measure-SimStep, New-SimEvent

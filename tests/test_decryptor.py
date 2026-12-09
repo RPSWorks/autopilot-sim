@@ -127,6 +127,31 @@ async def test_fetch_first_with_nothing_raises_content_unavailable(tmp_path):
         await dl.fetch_first([], tmp_path)
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"url": "https://cdn.example/x", "encryption_key": "not-base64!!"},
+        {"url": "https://cdn.example/x", "encryption_key": base64.b64encode(b"short").decode()},
+        {"url": "https://cdn.example/x", "encryption_key": base64.b64encode(os.urandom(32)).decode(), "expires_utc": "tomorrow"},
+        {"url": "http://cdn.example/x", "encryption_key": base64.b64encode(os.urandom(32)).decode()},
+        "not an object",
+    ],
+)
+def test_malformed_cdn_cache_entry_falls_back_to_package(bad):
+    notes: list[str] = []
+    srcs = dl.candidate_sources({"id": "a1"}, {"a1": bad}, {"a1": "pkg.intunewin"}, notes)
+    assert [s.kind for s in srcs] == ["package"]
+    assert notes and notes[0].startswith("cdn_cache:")
+
+
+async def test_plain_http_source_falls_through_instead_of_raising(tmp_path):
+    pkg, _ = _make_intunewin(tmp_path, _source_zip())
+    srcs = [dl.ContentSource("package", "http://insecure.example/app.intunewin", False, None),
+            dl.ContentSource("package", str(pkg), False, None)]
+    src, _, errors = await dl.fetch_first(srcs, tmp_path / "dl")
+    assert src.location == str(pkg) and errors == ["package: ValueError"]
+
+
 def test_load_cdn_cache(tmp_path):
     p = tmp_path / "cdn_cache.json"
     assert dl.load_cdn_cache(p) == {}

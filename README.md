@@ -30,14 +30,16 @@ Microsoft's first-party public client *Microsoft Graph Command Line Tools*
 (`14d82eec-204b-4c2f-b7e8-296a70dab67e`, the same one `Connect-MgGraph` uses). The token must carry
 `DeviceManagementConfiguration.Read.All`, `DeviceManagementApps.Read.All`,
 `DeviceManagementServiceConfig.Read.All` and `Group.Read.All`; `User.Read`, OIDC scopes and other
-read-only scopes are tolerated; any write-capable scope consented to that client in your tenant
+read-only scopes are tolerated and listed by `tenant_connect` (set `strict_scopes = true` in
+`config/sim.toml` to refuse them too); any write-capable scope consented to that client in your tenant
 (e.g. `*.ReadWrite.*`, `Directory.AccessAsUser.All`) makes the guard refuse the token.
 If those four scopes were never consented for that client, sign-in shows a consent prompt, and
 granting it writes a permission grant to Entra: get it pre-consented or cancel.
 
 **Hyper-V host, one shot** (elevated PowerShell 7): creates the work folder, the NAT switch, the
 guest credential secret and `Base.vhdx` straight from a Windows 11 Enterprise ISO (no manual install or
-sysprep), then writes `config/sim.toml` and runs the readiness check:
+sysprep; the base holds no password, each run injects its own unattend into the throwaway child disk),
+then writes `config/sim.toml` and runs the readiness check:
 ```powershell
 .\scripts\Initialize-SimHost.ps1 -IsoPath <path to Windows 11 Enterprise ISO>
 ```
@@ -85,7 +87,7 @@ so `intunewin/downloader.py` tries, per app, and records "skipped" (never crashe
 ```
 config/            scopes.json (allow-list), sim.example.toml
 src/autopilot_sim/ server.py, tools/, auth/, graph/, intunewin/, telemetry/, hyperv/
-scripts/           Invoke-SimBuild.ps1, Test-SimHostReadiness.ps1, modules/AutopilotSim/
+scripts/           Initialize-SimHost.ps1, Invoke-SimBuild.ps1, Test-SimHostReadiness.ps1, modules/AutopilotSim/
 tests/             guard, decryptor, schema/waterfall tests
 data/, runs/       runtime output (git-ignored)
 ```

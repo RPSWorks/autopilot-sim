@@ -59,7 +59,8 @@ def main() -> None:
 
     cfg = load_config(Path(args.config) if args.config else None)
     if cfg.is_example:
-        logging.warning("config/sim.toml not found; using sim.example.toml (tenant tools will refuse to connect)")
+        logging.info("config/sim.toml not found; using sim.example.toml defaults (organizations tenant, "
+                     "Graph CLI client; Hyper-V paths unset until Initialize-SimHost.ps1 writes sim.toml)")
     state = AppState.create(cfg)
     mcp = build_server(state)
     # Streamable HTTP, loopback only.

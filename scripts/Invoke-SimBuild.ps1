@@ -71,10 +71,17 @@ try {
     }
     $cred = Get-SimGuestCredential -SecretName $GuestCredentialSecret
 
-    $vm = Measure-SimStep -Events $events -Phase vm_provision -Name "apsim-$RunId" -ScriptBlock {
-        New-SimDifferencingVM -RunId $RunId -BaseVhdx $BaseVhdx -WorkDir $WorkDir -SwitchName $SwitchName `
-            -MemoryGB $MemoryGB -CpuCount $CpuCount -UnattendPath $UnattendPath
+    # Unattend (OOBE skip + local admin) goes into this run's child disk only, never Base.vhdx.
+    $provisionArgs = @{
+        RunId = $RunId; BaseVhdx = $BaseVhdx; WorkDir = $WorkDir; SwitchName = $SwitchName
+        MemoryGB = $MemoryGB; CpuCount = $CpuCount
     }
+    if ($UnattendPath) { $provisionArgs.UnattendPath = $UnattendPath }
+    else { $provisionArgs.UnattendXml = New-SimUnattendXml -Credential $cred }
+    $vm = Measure-SimStep -Events $events -Phase vm_provision -Name "apsim-$RunId" -ScriptBlock {
+        New-SimDifferencingVM @provisionArgs
+    }
+    $provisionArgs = $null
 
     $attempts = Measure-SimStep -Events $events -Phase vm_boot -Name $vm.Name -ScriptBlock {
         Start-VM -Name $vm.Name
@@ -114,6 +121,21 @@ catch {
 }
 finally {
     if ($session) { Remove-PSSession $session -ErrorAction SilentlyContinue }
+    if (-not $vm) {
+        # Provision failed part-way. New-SimDifferencingVM cleans up after itself; this is the backstop.
+        $orphanName = "apsim-$RunId"
+        $orphanDir = Join-Path $WorkDir $orphanName
+        if ((Get-VM -Name $orphanName -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $orphanDir)) {
+            try {
+                Remove-SimDifferencingVM -Name $orphanName -VmDir $orphanDir -Confirm:$false `
+                    -ChildDisk (Join-Path $orphanDir "$orphanName.avhdx"), (Join-Path $orphanDir "$orphanName.vhdx")
+            }
+            catch {
+                Write-Host "CLEANUP FAILED: $($_.Exception.Message). Remove VM '$orphanName' and '$orphanDir' manually."
+                $exitCode = $EXIT_PHASE_FAILED
+            }
+        }
+    }
     if ($vm) {
         try {
             Measure-SimStep -Events $events -Phase vm_teardown -Name $vm.Name -ScriptBlock {

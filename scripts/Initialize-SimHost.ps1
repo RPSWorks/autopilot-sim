@@ -12,8 +12,8 @@ One-time, elevated host setup for autopilot-sim. Safe to re-run; each step skips
    credential as a PSCredential secret (you type it once).
 5. If -IsoPath is given: builds Base.vhdx straight from a Windows 11 Enterprise ISO
    (applies install.wim to a GPT/UEFI VHDX; a freshly applied image is already generalized,
-   so no manual install or sysprep), writes an unattend.xml that skips OOBE and creates the
-   local admin, and marks Base.vhdx read-only.
+   so no manual install or sysprep) and marks Base.vhdx read-only. The base holds no
+   unattend and no password: each run injects its own into the throwaway child disk.
 6. Writes/updates the [hyperv] section of config/sim.toml.
 
 Nothing here touches Entra, Intune or AD.
@@ -119,70 +119,46 @@ else {
         if (-not $image) { throw "No image matching '$Edition' in $wim. Available: $((Get-WindowsImage -ImagePath $wim).ImageName -join ', ')" }
         Write-Host "applying '$($image.ImageName)' (index $($image.ImageIndex)); this takes several minutes"
 
-        New-VHD -Path $base -SizeBytes ([int64]$BaseSizeGB * 1GB) -Dynamic | Out-Null
-        $disk = Mount-VHD -Path $base -Passthru | Get-Disk
+        # Build into a .partial file and rename only on success, so a failed or interrupted build
+        # never leaves a Base.vhdx that later runs would mistake for a good one.
+        $partial = "$base.partial"
+        if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+        $ok = $false
         try {
-            Initialize-Disk -Number $disk.Number -PartitionStyle GPT
-            $efi = New-Partition -DiskNumber $disk.Number -Size 260MB -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' -AssignDriveLetter
-            Format-Volume -Partition $efi -FileSystem FAT32 -NewFileSystemLabel System -Confirm:$false | Out-Null
-            New-Partition -DiskNumber $disk.Number -Size 16MB -GptType '{e3c9e316-0b5c-4db8-817d-f92df00215ae}' | Out-Null
-            $os = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
-            Format-Volume -Partition $os -FileSystem NTFS -NewFileSystemLabel Windows -Confirm:$false | Out-Null
-            $osRoot = "$($os.DriveLetter):\"
-            $efiRoot = "$($efi.DriveLetter):"
+            New-VHD -Path $partial -SizeBytes ([int64]$BaseSizeGB * 1GB) -Dynamic | Out-Null
+            $disk = Mount-VHD -Path $partial -Passthru | Get-Disk
+            try {
+                Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+                $efi = New-Partition -DiskNumber $disk.Number -Size 260MB -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' -AssignDriveLetter
+                Format-Volume -Partition $efi -FileSystem FAT32 -NewFileSystemLabel System -Confirm:$false | Out-Null
+                New-Partition -DiskNumber $disk.Number -Size 16MB -GptType '{e3c9e316-0b5c-4db8-817d-f92df00215ae}' | Out-Null
+                $os = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
+                Format-Volume -Partition $os -FileSystem NTFS -NewFileSystemLabel Windows -Confirm:$false | Out-Null
+                $osRoot = "$($os.DriveLetter):\"
+                $efiRoot = "$($efi.DriveLetter):"
 
-            Expand-WindowsImage -ImagePath $wim -Index $image.ImageIndex -ApplyPath $osRoot | Out-Null
-            & bcdboot.exe "${osRoot}Windows" /s $efiRoot /f UEFI | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw "bcdboot failed ($LASTEXITCODE)" }
-
-            # unattend: skip OOBE, create the local admin, workgroup only. Password is base64-encoded
-            # (Windows' own unattend format, not encryption); Base.vhdx stays on this host.
-            $pwB64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cred.GetNetworkCredential().Password + 'Password'))
-            $user = $cred.UserName.Split('\')[-1]
-            $arch = 'amd64'
-            $unattend = @"
-<?xml version="1.0" encoding="utf-8"?>
-<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-  <settings pass="specialize">
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="$arch" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <ComputerName>*</ComputerName>
-    </component>
-  </settings>
-  <settings pass="oobeSystem">
-    <component name="Microsoft-Windows-International-Core" processorArchitecture="$arch" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <InputLocale>en-US</InputLocale><SystemLocale>en-US</SystemLocale><UILanguage>en-US</UILanguage><UserLocale>en-US</UserLocale>
-    </component>
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="$arch" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <OOBE>
-        <HideEULAPage>true</HideEULAPage>
-        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
-        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
-        <ProtectYourPC>3</ProtectYourPC>
-      </OOBE>
-      <UserAccounts>
-        <LocalAccounts>
-          <LocalAccount wcm:action="add">
-            <Name>$user</Name><Group>Administrators</Group>
-            <Password><Value>$pwB64</Value><PlainText>false</PlainText></Password>
-          </LocalAccount>
-        </LocalAccounts>
-      </UserAccounts>
-    </component>
-  </settings>
-</unattend>
-"@
-            $panther = Join-Path $osRoot 'Windows\Panther'
-            New-Item -ItemType Directory -Force -Path $panther | Out-Null
-            Set-Content -LiteralPath (Join-Path $panther 'unattend.xml') -Value $unattend -Encoding utf8
+                Expand-WindowsImage -ImagePath $wim -Index $image.ImageIndex -ApplyPath $osRoot | Out-Null
+                & bcdboot.exe "${osRoot}Windows" /s $efiRoot /f UEFI | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "bcdboot failed ($LASTEXITCODE)" }
+                # No unattend.xml and no password in the base image: Invoke-SimBuild writes a
+                # per-run unattend into each throwaway child disk (New-SimUnattendXml).
+            }
+            finally {
+                Dismount-VHD -Path $partial
+            }
+            Move-Item -LiteralPath $partial -Destination $base
+            Set-ItemProperty -LiteralPath $base -Name IsReadOnly -Value $true
+            $ok = $true
+            Write-Host "built and marked read-only: $base"
         }
         finally {
-            Dismount-VHD -Path $base
+            if (-not $ok -and (Test-Path -LiteralPath $partial)) {
+                Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+                Write-Warning 'Base image build failed; partial disk removed.'
+            }
         }
-        Set-ItemProperty -LiteralPath $base -Name IsReadOnly -Value $true
-        Write-Host "built and marked read-only: $base"
-        # ASSUMPTION: first boot of each differencing child runs specialize + OOBE from this unattend
-        # (a few minutes, counted in the vm_boot phase). Verify on the first live run.
+        # ASSUMPTION: first boot of each differencing child runs specialize + OOBE from the per-run
+        # unattend (a few minutes, counted in the vm_boot phase). Verify on the first live run.
     }
     finally {
         Dismount-DiskImage -ImagePath (Resolve-Path $IsoPath) | Out-Null

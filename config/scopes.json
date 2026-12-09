@@ -1,5 +1,5 @@
 {
-  "_comment": "Allow-list of delegated Microsoft Graph scopes. Read-only. auth/readonly_guard.py refuses to run if this file lists anything else, or if an issued token carries any scope outside it.",
+  "_comment": "The delegated Microsoft Graph scopes requested at sign-in. Read-only. auth/readonly_guard.py refuses to run if this file lists anything else. Issued tokens must carry all four; any write-capable scope is refused; other read-only scopes are tolerated unless tenant.strict_scopes = true in config/sim.toml.",
   "resource": "https://graph.microsoft.com",
   "scopes": [
     "DeviceManagementConfiguration.Read.All",

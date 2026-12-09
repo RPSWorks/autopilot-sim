@@ -34,7 +34,12 @@ def _new_run_id(state: AppState) -> str:
 async def _stage_apps(state: AppState, run_id: str, payload: dict, payload_dir: Path) -> list[dict]:
     tel, cfg = state.tel, state.config
     entries = []
-    cdn_cache = downloader.load_cdn_cache(cfg.cdn_cache)
+    try:
+        cdn_cache = downloader.load_cdn_cache(cfg.cdn_cache)
+    except ValueError as exc:  # unreadable cache file: record it and fall back to package sources
+        now = utcnow()
+        tel.add_span(run_id, "cdn_download", "cdn_cache.json", now, now, status="skipped", detail={"reason": str(exc)})
+        cdn_cache = {}
     # ESP-blocking apps first, as the device-setup phase of ESP would.
     for app in sorted(payload.get("apps", []), key=lambda a: not a.get("esp_blocking")):
         name = app.get("displayName") or app["id"]
@@ -49,19 +54,21 @@ async def _stage_apps(state: AppState, run_id: str, payload: dict, payload_dir: 
             "rules": detection.build_rule_spec(app),
             "content_dir": None,
         }
-        sources = downloader.candidate_sources(app, cdn_cache, cfg.intunewin_sources)
+        notes: list[str] = []
+        sources = downloader.candidate_sources(app, cdn_cache, cfg.intunewin_sources, notes)
         work = cfg.payload_cache / app["id"]
         dl_start = utcnow()
         try:
             src, dl, fallthrough = await downloader.fetch_first(sources, work / "download")
         except downloader.ContentUnavailable as exc:
             # No crash on a null/403 azureStorageUri or a missing package: record and move on.
-            tel.add_span(run_id, "cdn_download", name, dl_start, utcnow(), status="skipped", detail={"reason": str(exc)})
+            tel.add_span(run_id, "cdn_download", name, dl_start, utcnow(), status="skipped",
+                         detail={"reason": str(exc), "source_notes": notes or None})
             entries.append(entry)
             continue
         tel.add_span(run_id, "cdn_download", name, dl_start, utcnow(), bytes_=dl.bytes, detail={
             "source": src.kind, "host": dl.source_host, "mbps": dl.mbps, "ttfb_ms": dl.ttfb_ms,
-            "fell_through": fallthrough or None})
+            "fell_through": (notes + fallthrough) or None})
         tel.add_download(
             run_id=run_id, app_id=app["id"], app_name=name, source_kind=dl.source_kind, source_host=dl.source_host,
             bytes=dl.bytes, ttfb_ms=dl.ttfb_ms, duration_ms=dl.duration_ms, mbps=dl.mbps, sha256=dl.sha256,

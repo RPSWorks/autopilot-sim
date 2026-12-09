@@ -24,13 +24,15 @@ class SignedInAccount:
 
 
 class GraphAuth:
-    def __init__(self, tenant_id: str, client_id: str, scopes: tuple[str, ...], cache_path: Path):
+    def __init__(self, tenant_id: str, client_id: str, scopes: tuple[str, ...], cache_path: Path,
+                 strict_scopes: bool = False):
         if not tenant_id or set(tenant_id) <= {"0", "-"}:
             raise ValueError("tenant.tenant_id is empty; use \"organizations\" or your tenant id/domain")
         if tenant_id.lower() in ("common", "consumers"):
             raise ValueError("tenant.tenant_id must be \"organizations\" or a specific tenant (work accounts only)")
         if not client_id or set(client_id) <= {"0", "-"}:
             raise ValueError("tenant.client_id is empty")
+        self._strict = strict_scopes
         self._scopes = [f"https://graph.microsoft.com/{s}" for s in guard.validate_allowlist(scopes)]
         self._cache_path = cache_path
         self._cache = msal.SerializableTokenCache()
@@ -63,7 +65,8 @@ class GraphAuth:
             if "access_token" not in result:
                 raise PermissionError(f"{result.get('error')}: {result.get('error_description')}")
             token = result["access_token"]
-            granted = guard.check_access_token(token)  # fail closed on any extra scope
+            # fail closed: missing required scope, any write-capable scope, or (strict) any extra scope
+            granted = guard.check_access_token(token, strict=self._strict)
             claims = result.get("id_token_claims") or {}
             self.account = SignedInAccount(
                 username=claims.get("preferred_username", "?"),

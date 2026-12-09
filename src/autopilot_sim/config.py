@@ -40,6 +40,7 @@ class SimConfig:
     tenant_id: str
     client_id: str
     graph_version: str
+    strict_scopes: bool
     token_cache: Path
     db_path: Path
     payload_cache: Path
@@ -89,6 +90,7 @@ def load_config(path: Path | None = None) -> SimConfig:
         tenant_id=tenant.get("tenant_id") or DEFAULT_TENANT,
         client_id=tenant.get("client_id") or GRAPH_CLI_CLIENT_ID,
         graph_version=tenant.get("graph_version", "beta"),
+        strict_scopes=bool(tenant.get("strict_scopes", False)),
         token_cache=_abs(tenant.get("token_cache", "data/.msal_cache.bin")),
         db_path=_abs(paths.get("db", "data/sim_telemetry.db")),
         payload_cache=_abs(paths.get("payload_cache", "data/payload_cache")),

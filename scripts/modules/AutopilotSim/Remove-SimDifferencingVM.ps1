@@ -10,11 +10,11 @@ function Remove-SimDifferencingVM {
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][ValidatePattern('^apsim-')][string]$Name,
-        [string]$ChildDisk,
+        [string[]]$ChildDisk,
         [string]$VmDir
     )
     $disks = [System.Collections.Generic.List[string]]::new()
-    if ($ChildDisk) { $disks.Add($ChildDisk) }
+    foreach ($c in @($ChildDisk)) { if ($c -and -not $disks.Contains($c)) { $disks.Add($c) } }
 
     $vm = Get-VM -Name $Name -ErrorAction SilentlyContinue
     if ($vm -and $PSCmdlet.ShouldProcess($Name, 'Turn off and remove VM')) {

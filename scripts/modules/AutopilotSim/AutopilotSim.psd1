@@ -9,6 +9,7 @@
     RequiredModules   = @()
     FunctionsToExport = @(
         'New-SimDifferencingVM'
+        'New-SimUnattendXml'
         'Remove-SimDifferencingVM'
         'Send-SimPayload'
         'Get-SimTelemetry'

@@ -119,16 +119,38 @@ def _expired(entry: dict) -> bool:
     return datetime.fromisoformat(exp.replace("Z", "+00:00")) <= datetime.now(timezone.utc)
 
 
-def candidate_sources(app: dict, cdn_cache: dict[str, dict], intunewin_sources: dict[str, str]) -> list[ContentSource]:
-    """Ordered list of sources to try for one app (see module docstring)."""
+def candidate_sources(
+    app: dict, cdn_cache: dict[str, dict], intunewin_sources: dict[str, str], notes: list[str] | None = None
+) -> list[ContentSource]:
+    """Ordered list of sources to try for one app (see module docstring).
+
+    A malformed cdn_cache entry (bad base64 key, bad expires_utc, non-https url) is skipped, never
+    raised: the reason is appended to `notes` and the next source is tried.
+    """
+    notes = notes if notes is not None else []
     out: list[ContentSource] = []
     entry = cdn_cache.get(app["id"])
     keys = None
-    if entry:
-        keys = _cache_keys(entry)
-        ver_ok = not entry.get("content_version") or str(entry["content_version"]) == str(app.get("committedContentVersion"))
-        if entry.get("url") and ver_ok and not _expired(entry):
-            out.append(ContentSource("cdn_cache", entry["url"], True, keys))
+    if entry is not None:
+        try:
+            if not isinstance(entry, dict):
+                raise ValueError("entry is not an object")
+            keys = _cache_keys(entry)
+            url = entry.get("url")
+            ver_ok = not entry.get("content_version") or str(entry["content_version"]) == str(app.get("committedContentVersion"))
+            if not url:
+                notes.append("cdn_cache: no url")
+            elif not str(url).lower().startswith("https://"):
+                notes.append("cdn_cache: url is not https, ignored")
+            elif not ver_ok:
+                notes.append("cdn_cache: content_version does not match Graph")
+            elif _expired(entry):
+                notes.append("cdn_cache: expired")
+            else:
+                out.append(ContentSource("cdn_cache", url, True, keys))
+        except (ValueError, TypeError) as exc:  # binascii.Error is a ValueError
+            keys = None
+            notes.append(f"cdn_cache: malformed entry ({type(exc).__name__}: {exc})")
     if src := intunewin_sources.get(app["id"]):
         out.append(ContentSource("package", src, False, None))
     for f in app.get("content_files", []):
@@ -159,7 +181,7 @@ async def fetch_first(sources: list[ContentSource], dest_dir: Path) -> tuple[Con
         try:
             name = "content.bin" if src.encrypted_inner else None
             return src, await fetch(src.location, dest_dir / src.kind, file_name=name), errors
-        except (httpx.HTTPStatusError, httpx.TransportError, FileNotFoundError, OSError) as exc:
+        except (httpx.HTTPStatusError, httpx.TransportError, FileNotFoundError, OSError, ValueError) as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
             errors.append(f"{src.kind}: {status or type(exc).__name__}")
     raise ContentUnavailable("no usable content source" + (f" ({'; '.join(errors)})" if errors else
